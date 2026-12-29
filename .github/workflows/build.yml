@@ -1,0 +1,92 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Make Android project
+        run: |
+          mkdir -p out/app/src/main/assets out/app/src/main/java/com/eolk/game
+          cp index.html out/app/src/main/assets/
+          cat > out/settings.gradle <<'EOF'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+          include ':app'
+          EOF
+          cat > out/app/build.gradle <<'EOF'
+          plugins { id 'com.android.application' version '8.5.2' }
+          android {
+            namespace 'com.eolk.game'
+            compileSdk 34
+            defaultConfig { applicationId 'com.eolk.game'; minSdk 24; targetSdk 34; versionCode 1; versionName '1.0' }
+          }
+          EOF
+          cat > out/app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <application android:label="Echoes of the Lost Kingdom">
+              <activity android:name=".MainActivity" android:exported="true" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden" android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
+                <intent-filter>
+                  <action android:name="android.intent.action.MAIN"/>
+                  <category android:name="android.intent.category.LAUNCHER"/>
+                </intent-filter>
+              </activity>
+            </application>
+          </manifest>
+          EOF
+          cat > out/app/src/main/java/com/eolk/game/MainActivity.java <<'EOF'
+          package com.eolk.game;
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.webkit.WebView;
+          public class MainActivity extends Activity {
+            @Override protected void onCreate(Bundle b) {
+              super.onCreate(b);
+              WebView w = new WebView(this);
+              w.getSettings().setJavaScriptEnabled(true);
+              w.getSettings().setDomStorageEnabled(true);
+              w.getSettings().setMediaPlaybackRequiresUserGesture(false);
+              setContentView(w);
+              w.loadUrl("file:///android_asset/index.html");
+            }
+          }
+          EOF
+      - run: gradle -p out assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: out/app/build/outputs/apk/debug/*.apk
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Make Windows app
+        shell: bash
+        run: |
+          mkdir win
+          cp index.html win/
+          cd win
+          cat > package.json <<'EOF'
+          {"name":"echoes","version":"1.0.0","description":"Echoes of the Lost Kingdom","author":"Me","main":"main.js","devDependencies":{"electron":"31.7.7","electron-builder":"24.13.3"},"build":{"appId":"com.eolk.game","productName":"EchoesOfTheLostKingdom","files":["main.js","index.html"]}}
+          EOF
+          cat > main.js <<'EOF'
+          const {app,BrowserWindow}=require('electron');
+          app.whenReady().then(()=>{const w=new BrowserWindow({width:1280,height:720,useContentSize:true,autoHideMenuBar:true});w.loadFile('index.html')});
+          app.on('window-all-closed',()=>app.quit());
+          EOF
+          npm install
+          npx electron-builder --win portable --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: win/dist/*.exe
